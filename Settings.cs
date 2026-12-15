@@ -26,10 +26,16 @@ public sealed class Settings
     public bool GroupByApp { get; set; } = true;
     public bool AlwaysOnTop { get; set; }
     public bool StackedGraphs { get; set; }
-    /// <summary>Which tile's detail panel is open: cpu, mem, commit, gpu, disk, or null.</summary>
+    /// <summary>Which tile's detail panel is open: cpu, mem, commit, gpu, disk, net, or null.</summary>
     public string? OpenPanel { get; set; }
     public string CpuView { get; set; } = "threads";
     public string GpuView { get; set; } = "overall";
+    public string NetView { get; set; } = "adapters";
+    /// <summary>Process list columns the user has hidden, by sort key; null = the defaults.</summary>
+    public List<string>? HiddenColumns { get; set; }
+    /// <summary>Process list column order by sort key, after the user dragged columns around; null = default.</summary>
+    public List<string>? ColumnOrder { get; set; }
+    public static readonly string[] DefaultHiddenColumns = { "NetSend", "NetRecv" };
     public string SortKey { get; set; } = "Private";
     public bool SortDesc { get; set; } = true;
     public List<WatchRule> Watches { get; set; } = new();

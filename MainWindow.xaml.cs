@@ -25,7 +25,7 @@ public partial class MainWindow : Window
     readonly Dictionary<string, GroupRow> _groups = new(StringComparer.OrdinalIgnoreCase);
     readonly ObservableCollection<Row> _rows = new();
     readonly DispatcherTimer _timer = new();
-    readonly RingBuffer _cpuHist = new(60), _memHist = new(60), _commitHist = new(60), _gpuHist = new(60), _diskHist = new(60);
+    readonly RingBuffer _cpuHist = new(60), _memHist = new(60), _commitHist = new(60), _gpuHist = new(60), _diskHist = new(60), _netHist = new(60);
     readonly HashSet<ProcKey> _watchFired = new();
     readonly bool _elevated;
     WinForms.NotifyIcon? _tray;
@@ -44,12 +44,13 @@ public partial class MainWindow : Window
 
         ProcGrid.ItemsSource = _rows;
         CpuSpark.Data = _cpuHist; MemSpark.Data = _memHist; CommitSpark.Data = _commitHist;
-        GpuSpark.Data = _gpuHist; DiskSpark.Data = _diskHist;
+        GpuSpark.Data = _gpuHist; DiskSpark.Data = _diskHist; NetSpark.Data = _netHist;
 
         GroupToggle.IsChecked = _settings.GroupByApp;
         TopToggle.IsChecked = Topmost = _settings.AlwaysOnTop;
         RestorePlacement();
         ApplySortGlyph();
+        InitColumns();
         SetupTray();
         InitPanel();
 
@@ -87,6 +88,10 @@ public partial class MainWindow : Window
         _lastSys = snap.Sys;
         Row.MemScale = Math.Max(GB, snap.Sys.PhysTotal / 4.0);
         Row.GpuIndex = snap.Sys.Gpus.ToDictionary(a => a.Luid, a => a.Index);
+        Row.NetAvailable = snap.Sys.NetPerProcess;
+        NetHeader.ToolTip = snap.Sys.NetPerProcess ? "Sent + received over the network (TCP and UDP)"
+            : _elevated ? $"Per-process network isn't available ({snap.Sys.NetPerProcessError})"
+            : "Per-process network needs administrator rights: click “Run as admin”";
 
         foreach (var s in snap.Procs)
         {
@@ -135,6 +140,7 @@ public partial class MainWindow : Window
             _commitHist.Add(s.CommitLimit > 0 ? (s.CommitLimit - s.CommitAvail) * 100.0 / s.CommitLimit : 0);
             _gpuHist.Add(s.Gpu);
             _diskHist.Add(s.Disk);
+            _netHist.Add(s.NetSend + s.NetRecv);
         }
         CpuValue.Text = Fmt.Pct(s.Cpu);
         CpuSub.Text = $"{Environment.ProcessorCount} logical processors";
@@ -172,17 +178,19 @@ public partial class MainWindow : Window
         DiskSub.Text = s.Disks.Count > 0 ? $"{s.Disks.Count} disk{(s.Disks.Count == 1 ? "" : "s")} · busiest {s.Disks.Max(d => d.Active):0}% active"
                                          : "read + write, all processes";
 
+        NetValue.Text = Fmt.NetRate(s.NetSend + s.NetRecv);
+        NetSub.Text = s.Nets.Count == 0 ? "no network counters" : $"Send {Fmt.NetRate(s.NetSend)} · Receive {Fmt.NetRate(s.NetRecv)}";
 
         // The open tile gets an accent outline (the commit tile stays red while memory is low).
         var accent = TryFindResource("AccentFillColorDefaultBrush") as Brush ?? Brushes.DodgerBlue;
-        foreach (var tile in new[] { CpuTile, MemTile, CommitTile, GpuTile, DiskTile })
+        foreach (var tile in new[] { CpuTile, MemTile, CommitTile, GpuTile, DiskTile, NetTile })
         {
             if (tile == CommitTile && low) continue;
             if ((string)tile.Tag == _settings.OpenPanel) tile.BorderBrush = accent;
             else tile.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         }
 
-        CpuSpark.Refresh(); MemSpark.Refresh(); CommitSpark.Refresh(); GpuSpark.Refresh(); DiskSpark.Refresh();
+        CpuSpark.Refresh(); MemSpark.Refresh(); CommitSpark.Refresh(); GpuSpark.Refresh(); DiskSpark.Refresh(); NetSpark.Refresh();
     }
 
     /// <summary>"3D 12% · 1.2 / 8.0 GB dedicated": the busiest engine type and dedicated memory.</summary>
@@ -281,6 +289,9 @@ public partial class MainWindow : Window
             "WorkingSet" => a.WorkingSet.CompareTo(b.WorkingSet),
             "Disk" => a.Disk.CompareTo(b.Disk),
             "Gpu" => a.Gpu.CompareTo(b.Gpu),
+            "Net" => a.Net.CompareTo(b.Net),
+            "NetSend" => a.NetSend.CompareTo(b.NetSend),
+            "NetRecv" => a.NetRecv.CompareTo(b.NetRecv),
             "GpuMem" => a.GpuMem.CompareTo(b.GpuMem),
             "GpuShared" => a.GpuShared.CompareTo(b.GpuShared),
             "GpuEngine" => string.CompareOrdinal(a.GpuEngineText, b.GpuEngineText) is int e && e != 0 ? e : a.Gpu.CompareTo(b.Gpu),
@@ -381,6 +392,7 @@ public partial class MainWindow : Window
         DPath.ToolTip = DPath.Text;
         UpdateCpuUse(r);
         UpdateGpuUse(r);
+        UpdateNetUse(r);
         DCpu.Data = r.CpuHist; DMem.Data = r.MemHist;
         DCpu.Refresh(); DMem.Refresh();
         DCpuVal.Text = r.CpuText; DMemVal.Text = r.PrivateText;
@@ -455,6 +467,7 @@ public partial class MainWindow : Window
 
     void ProcGrid_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        if (OpenColumnsMenu(e)) return;
         var t = Targets();
         if (t.Count == 0) { e.Handled = true; return; }
         MiSuspend.IsEnabled = t.Any(p => !p.Suspended);

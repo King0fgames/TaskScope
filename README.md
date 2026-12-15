@@ -18,6 +18,7 @@ Windows can run out of **commit** (memory that programs have reserved, backed by
 - **CPU**: *Overall*, *Cores* (physical cores, marked **P**/**E** on hybrid Intel CPUs), or *Threads* (one graph per logical processor, titled with its core, e.g. "CPU 2 · C1", and P/E on hybrid CPUs, so hyper-threading siblings are easy to spot). If the selected process is limited to certain CPUs (affinity), those CPUs are outlined.
 - **GPU**: *Overall*; *Engines*, one graph per engine type on each GPU (3D, Copy, Video Encode, Video Decode, plus Compute and others once they get busy), like Task Manager; *Per GPU* with each adapter's name, busiest engine, and dedicated and shared memory (used / total); and *Memory*, dedicated and shared GPU memory graphs per GPU. The tile shows the busiest engine type and dedicated memory in use.
 - **Disks**: one card per physical disk with active time, read and write speed.
+- **Network**: one card per network adapter with send and receive speed and link speed, plus an **Apps** view of which apps are using the network (needs Run as admin).
 - **Memory / Commit**: a large graph plus the top apps right now.
 - **Stacked graphs** toggle: every graph becomes a stacked, color-coded chart. Tile and large graphs are split by the top apps (with "Other" in gray), CPU core/thread graphs by user vs. kernel time, disk graphs by reads vs. writes, and per-GPU and per-engine graphs by app, with the same colors as the GPU legend.
 
@@ -25,10 +26,12 @@ Windows can run out of **commit** (memory that programs have reserved, backed by
 - Every process is read in a single `NtQuerySystemInformation` call, so updates are cheap even with hundreds of processes.
 - Group by app, with expandable groups, or a flat list.
 - **Cores** column: CPU use expressed in cores (2.5 = as busy as two and a half logical processors). The details pane adds how many of the process's threads are actually busy and which CPUs it may run on.
-- Columns: CPU, committed memory, RAM (working set), disk I/O, GPU %, **GPU engine** (the engine the process uses most, e.g. 3D or Video Decode), dedicated and shared GPU memory, threads, handles, and a **Suspended** status (detected from thread wait states). The details pane breaks a process's GPU use down by engine.
+- Columns: CPU, committed memory, RAM (working set), disk I/O, GPU %, **GPU engine** (the engine the process uses most, e.g. 3D or Video Decode), dedicated and shared GPU memory, **Network** (sent + received; separate Sent and Received columns too), threads, handles, and a **Suspended** status (detected from thread wait states). The details pane breaks a process's GPU use down by engine.
 - Search by name, PID, path, **or command line**, so you can tell your `python.exe` processes apart.
 - A details pane with path, full command line, parent process, start time, priority, CPU affinity (with a **Change…** link), and 2-minute CPU and memory graphs.
-- Heat shading on busy cells, and live tiles for CPU, RAM, commit, GPU and disk.
+- **Choose columns**: right-click any column header to show or hide columns (several at once), or reset them. Hidden columns and the order you drag columns into are remembered.
+- Per-process network comes from the same kernel network events Resource Monitor uses (an ETW trace session), which Windows only allows for administrators: without admin the Network column stays empty, while the Network tile and adapter graphs still work.
+- Heat shading on busy cells, and live tiles for CPU, RAM, commit, GPU, disk and network.
 
 **Actions**
 - End task, End process tree, Pause/Resume, Set priority, **Set affinity…**, Open file location, and copy name/PID/path/command line.
@@ -91,6 +94,8 @@ Settings (warning threshold, update speed, memory watches, window position) are 
 | File | What it does |
 | --- | --- |
 | `Sampler.cs` | Process snapshot via `NtQuerySystemInformation(SystemProcessInformation)` (including per-thread CPU time for busy-thread counts), per-processor CPU (`SystemProcessorPerformanceInformation`), core topology and P/E cores (`GetLogicalProcessorInformationEx`), GPU usage per process, per adapter and per engine type, dedicated and shared GPU memory (PDH `GPU Engine` / `GPU Process Memory` / `GPU Adapter Memory`, names and memory sizes from DXGI), per-disk I/O (PDH `PhysicalDisk`) |
+| `Network.cs` | Per-adapter throughput (PDH `Network Interface`) and per-process TCP/UDP bytes from a real-time ETW session on `Microsoft-Windows-Kernel-Network` |
+| `MainWindow.Columns.cs` | Column header menu to show/hide columns; saves hidden columns and column order |
 | `Charts.cs` | Graph control (line or stacked), per-app stacked history, chart palette |
 | `MainWindow.Panel.cs` | Detail panel: CPU cores/threads, per-GPU, per-disk, legends, affinity |
 | `Models.cs` | Row view models (process and app group), formatting, heat shading |

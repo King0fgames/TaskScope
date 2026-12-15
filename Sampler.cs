@@ -38,6 +38,8 @@ public sealed class ProcSample
     public Dictionary<string, double>? GpuByAdapter;
     /// <summary>GPU % per engine type on each adapter (GpuEngineKey), only for processes using a GPU.</summary>
     public Dictionary<string, double>? GpuEngines;
+    /// <summary>Network bytes per second sent and received (only when the network trace is running).</summary>
+    public double NetSend, NetRecv;
 }
 
 public sealed class DiskSample
@@ -114,6 +116,12 @@ public sealed class SystemSample
     public double[]? CoreBusy, CoreKernel;
     public List<DiskSample> Disks = new();
     public List<GpuAdapterSample> Gpus = new();
+    /// <summary>Network bytes per second over all adapters.</summary>
+    public double NetSend, NetRecv;
+    public List<NetAdapterSample> Nets = new();
+    /// <summary>True when per-process network numbers are being collected.</summary>
+    public bool NetPerProcess;
+    public string? NetPerProcessError;
 }
 
 public sealed class Snapshot
@@ -140,6 +148,8 @@ public sealed unsafe class Sampler : IDisposable
     readonly Dictionary<string, string> _descByPath = new(StringComparer.OrdinalIgnoreCase);
     readonly GpuSampler _gpu = new();
     readonly DiskSampler _disk = new();
+    readonly NetSampler _net = new();
+    readonly NetTrace _netTrace = new();
     readonly int _cpuCount = Environment.ProcessorCount;
 
     public Snapshot Sample()
@@ -173,6 +183,11 @@ public sealed unsafe class Sampler : IDisposable
             sys.GpuMemTotal += a.DedicatedTotal; sys.GpuSharedTotal += a.SharedTotal;
         }
         sys.Disks = _disk.Sample();
+        sys.Nets = _net.Sample();
+        foreach (var n in sys.Nets) { sys.NetSend += n.Send; sys.NetRecv += n.Recv; }
+        sys.NetPerProcess = _netTrace.Available;
+        sys.NetPerProcessError = _netTrace.Error;
+        var netBytes = _netTrace.Available ? _netTrace.Take() : null;
 
         var next = new Dictionary<ProcKey, (long, long)>(raws.Count);
         var nextThreads = new Dictionary<int, long>(_prevThreads.Count + 256);
@@ -189,6 +204,10 @@ public sealed unsafe class Sampler : IDisposable
             {
                 s.Cpu = Math.Clamp((r.CpuTime - p.cpu) / (dt * 1e7 * _cpuCount) * 100.0, 0, 100);
                 s.Disk = Math.Max(0, (r.IoBytes - p.io) / dt);
+            }
+            if (havePrev && netBytes != null && netBytes.TryGetValue(r.Pid, out var nb))
+            {
+                s.NetSend = nb.send / dt; s.NetRecv = nb.recv / dt;
             }
             next[key] = (r.CpuTime, r.IoBytes);
             for (int i = 0; i < r.ThreadIds.Length; i++)
@@ -346,6 +365,8 @@ public sealed unsafe class Sampler : IDisposable
     {
         _gpu.Dispose();
         _disk.Dispose();
+        _net.Dispose();
+        _netTrace.Dispose();
         if (_buf != IntPtr.Zero) { Marshal.FreeHGlobal(_buf); _buf = IntPtr.Zero; }
     }
 }
