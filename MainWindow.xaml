@@ -482,6 +482,9 @@
                                 <StackPanel>
                                     <TextBlock x:Name="DName" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="DSub" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
+                                        <Run Text="Path " /><Hyperlink x:Name="DPathLink" Click="DPath_Click"><Run x:Name="DPath" /></Hyperlink>
+                                    </TextBlock>
                                     <TextBlock x:Name="DCpuUse" Opacity="0.85" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                                     <TextBlock Opacity="0.85" TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
                                         <Run x:Name="DAffinityText" /><Hyperlink x:Name="DAffinityLink" Click="Affinity_Click">Change…</Hyperlink>
@@ -490,10 +493,6 @@
                                     <TextBlock x:Name="DNetUse" Opacity="0.85" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
                                 </StackPanel>
                             </DockPanel>
-                            <TextBlock DockPanel.Dock="Top" Text="Path" FontSize="11" Opacity="0.6" Margin="0,8,0,0" />
-                            <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis">
-                                <Hyperlink x:Name="DPathLink" Click="DPath_Click" ToolTip="Open the folder in File Explorer with this file selected"><Run x:Name="DPath" /></Hyperlink>
-                            </TextBlock>
                             <TextBlock DockPanel.Dock="Top" Text="Command line" FontSize="11" Opacity="0.6" Margin="0,6,0,0" />
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <TextBlock x:Name="DCmd" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12" Opacity="0.85" />
