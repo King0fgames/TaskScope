@@ -134,8 +134,9 @@
                 </StackPanel>
             </DockPanel>
 
+            <StackPanel Grid.Row="1">
             <!-- Low memory banner -->
-            <Border x:Name="Banner" Grid.Row="1" Visibility="Collapsed" Margin="4,2,4,4" Padding="12,8" CornerRadius="6"
+            <Border x:Name="Banner" Visibility="Collapsed" Margin="4,2,4,4" Padding="12,8" CornerRadius="6"
                     BorderThickness="1" Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}"
                     BorderBrush="{DynamicResource SystemFillColorCriticalBrush}">
                 <DockPanel>
@@ -143,6 +144,20 @@
                     <TextBlock x:Name="BannerText" TextWrapping="Wrap" VerticalAlignment="Center" />
                 </DockPanel>
             </Border>
+
+            <!-- Network needs admin note -->
+            <Border x:Name="NetAdminNote" Visibility="Collapsed" Margin="4,2,4,4" Padding="12,6" CornerRadius="6"
+                    BorderThickness="1" Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Don't show again" Click="HideNetAdminNote_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    <Button DockPanel.Dock="Right" Content="Run as admin" Click="AdminButton_Click" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Style="{DynamicResource AccentButtonStyle}" />
+                    <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="Run TaskScope as admin for detailed network statistics: how much each app sends and receives. Without it you only see the totals per network adapter." />
+                </DockPanel>
+            </Border>
+            </StackPanel>
 
             <!-- Tiles -->
             <UniformGrid Grid.Row="2" Columns="6" Margin="0,0,0,4">
@@ -419,7 +434,7 @@
                     </DataGridTemplateColumn>
                     <DataGridTemplateColumn SortMemberPath="NetSend" Width="86">
                         <DataGridTemplateColumn.Header>
-                            <TextBlock Text="Sent" ToolTip="Network: sent (upload)" />
+                            <TextBlock Text="Upload" ToolTip="Network: sent by this process (upload)" />
                         </DataGridTemplateColumn.Header>
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate><TextBlock Text="{Binding NetSendText}" Style="{StaticResource Num}" /></DataTemplate>
@@ -427,7 +442,7 @@
                     </DataGridTemplateColumn>
                     <DataGridTemplateColumn SortMemberPath="NetRecv" Width="86">
                         <DataGridTemplateColumn.Header>
-                            <TextBlock Text="Received" ToolTip="Network: received (download)" />
+                            <TextBlock Text="Download" ToolTip="Network: received by this process (download)" />
                         </DataGridTemplateColumn.Header>
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate><TextBlock Text="{Binding NetRecvText}" Style="{StaticResource Num}" /></DataTemplate>

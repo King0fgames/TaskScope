@@ -93,6 +93,7 @@ public partial class MainWindow : Window
         NetHeader.ToolTip = snap.Sys.NetPerProcess ? "Sent + received over the network (TCP and UDP)"
             : _elevated ? $"Per-process network isn't available ({snap.Sys.NetPerProcessError})"
             : "Per-process network needs administrator rights: click “Run as admin”";
+        UpdateNetAdminNote();
 
         foreach (var s in snap.Procs)
         {
@@ -180,7 +181,7 @@ public partial class MainWindow : Window
                                          : "read + write, all processes";
 
         NetValue.Text = Fmt.NetRate(s.NetSend + s.NetRecv);
-        NetSub.Text = s.Nets.Count == 0 ? "no network counters" : $"Send {Fmt.NetRate(s.NetSend)} · Receive {Fmt.NetRate(s.NetRecv)}";
+        NetSub.Text = s.Nets.Count == 0 ? "no network counters" : $"↑ {Fmt.NetRate(s.NetSend)} · ↓ {Fmt.NetRate(s.NetRecv)}";
 
         // The open tile gets an accent outline (the commit tile stays red while memory is low).
         var accent = TryFindResource("AccentFillColorDefaultBrush") as Brush ?? Brushes.DodgerBlue;
@@ -668,6 +669,25 @@ public partial class MainWindow : Window
     }
 
     void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings(null);
+
+    /// <summary>
+    /// Without admin rights the per-app network trace can't start, so say so while network numbers are on screen
+    /// (a network column or the network panel), until the user hides it.
+    /// </summary>
+    void UpdateNetAdminNote()
+    {
+        bool netShown = _settings.OpenPanel == "net" ||
+                        ProcGrid.Columns.Any(c => c.SortMemberPath is "Net" or "NetSend" or "NetRecv" && c.Visibility == Visibility.Visible);
+        bool show = !_elevated && _lastSys is { NetPerProcess: false } && !_settings.HideNetAdminNote && netShown;
+        NetAdminNote.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void HideNetAdminNote_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.HideNetAdminNote = true;
+        _settings.Save();
+        UpdateNetAdminNote();
+    }
 
     // ───────────────────────── updates ─────────────────────────
 
