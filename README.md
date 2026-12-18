@@ -33,8 +33,15 @@ Windows can run out of **commit** (memory that programs have reserved, backed by
 - Per-process network comes from the same kernel network events Resource Monitor uses (an ETW trace session), which Windows only allows for administrators: without admin the Network column stays empty, while the Network tile and adapter graphs still work.
 - Heat shading on busy cells, and live tiles for CPU, RAM, commit, GPU, disk and network.
 
+**Resource details** (what Resource Monitor shows; toolbar button, or right-click a process → **Resource details** to see just that process)
+- **Network**: every TCP connection with its process, local and remote address and port, state and the remote host name; every listening TCP and UDP port with the service it is usually for. Run as admin and each connection also shows what it is sending and receiving right now, and in total.
+- **Memory**: how physical memory splits into hardware reserved, in use, modified, standby and free, plus hard faults/sec, commit, working set, shareable and private memory per process.
+- **Disk**: which files each process is reading and writing, averaged over the last minute, with the disk's response time (needs Run as admin).
+- **Handles and modules**: search the named handles (files, folders, registry keys, mutexes, …) and loaded DLLs of every process, e.g. to find who has a file locked. Filter to one process and search with an empty box to list all its handles.
+- **Analyze wait chain…** (right-click menu): for an app that isn't responding, shows what each of its threads is waiting on, across processes, and lets you end the process at the end of the chain.
+
 **Actions**
-- End task, End process tree, Pause/Resume, Set priority, **Set affinity…**, Open file location, and copy name/PID/path/command line.
+- End task, End process tree, Pause/Resume, Set priority, **Set affinity…**, Open file location, and copy name/PID/path/command line. The path in the details pane is a link that opens the file's folder.
 - Warns before you end or pause critical Windows processes.
 - Protects against PID reuse: every action checks the process creation time first.
 - **Run as admin** button for controlling elevated and system processes.
@@ -97,6 +104,12 @@ Settings (warning threshold, update speed, memory watches, window position) are 
 | --- | --- |
 | `Sampler.cs` | Process snapshot via `NtQuerySystemInformation(SystemProcessInformation)` (including per-thread CPU time for busy-thread counts), per-processor CPU (`SystemProcessorPerformanceInformation`), core topology and P/E cores (`GetLogicalProcessorInformationEx`), GPU usage per process, per adapter and per engine type, dedicated and shared GPU memory (PDH `GPU Engine` / `GPU Process Memory` / `GPU Adapter Memory`, names and memory sizes from DXGI), per-disk I/O (PDH `PhysicalDisk`) |
 | `Network.cs` | Per-adapter throughput (PDH `Network Interface`) and per-process TCP/UDP bytes from a real-time ETW session on `Microsoft-Windows-Kernel-Network` |
+| `ResourceWindow.xaml(.cs)` | *Resource details* window: connections, listening ports, memory, per-file disk activity, handle and DLL search |
+| `Connections.cs` | TCP/UDP tables with owning processes (`GetExtendedTcpTable` / `GetExtendedUdpTable`), matching traced traffic to connections, reverse DNS |
+| `DiskTrace.cs` | Per-file disk I/O and response time from a kernel ETW session (disk I/O, file names, threads), started while the window is open |
+| `MemoryLists.cs` | Modified / standby / free page lists (PDH `Memory`) and hardware-reserved memory |
+| `Handles.cs` | Named handles (`SystemExtendedHandleInformation`, `NtQueryObject`, with a timeout for handles that can block) and loaded modules |
+| `WaitChain.cs`, `WaitChainWindow.cs` | *Analyze wait chain* via Wait Chain Traversal (`GetThreadWaitChain`) |
 | `MainWindow.Columns.cs` | Column header menu to show/hide columns; saves hidden columns and column order |
 | `Charts.cs` | Graph control (line or stacked), per-app stacked history, chart palette |
 | `MainWindow.Panel.cs` | Detail panel: CPU cores/threads, per-GPU, per-disk, legends, affinity |
