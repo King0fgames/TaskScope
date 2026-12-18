@@ -44,6 +44,10 @@ public sealed class Settings
     public double? Width { get; set; }
     public double? Height { get; set; }
     public bool Maximized { get; set; }
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheck { get; set; }
+    /// <summary>A version the user chose to skip; the startup check doesn't announce it.</summary>
+    public string? SkippedVersion { get; set; }
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TaskScope");
     static string FilePath => Path.Combine(Folder, "settings.json");

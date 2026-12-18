@@ -62,6 +62,7 @@ public partial class MainWindow : Window
             await Task.Delay(400);
             Tick();
             _timer.Start();
+            await CheckForUpdatesOnStartup();
         };
         PreviewKeyDown += Window_PreviewKeyDown;
         Closing += Window_Closing;
@@ -667,6 +668,41 @@ public partial class MainWindow : Window
     }
 
     void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings(null);
+
+    // ───────────────────────── updates ─────────────────────────
+
+    ReleaseInfo? _update;
+    AboutWindow? _about;
+
+    async Task CheckForUpdatesOnStartup()
+    {
+        if (!_settings.CheckForUpdates || Environment.GetCommandLineArgs().Contains("--no-update-check")) return;
+        if (_settings.LastUpdateCheck is DateTime last && DateTime.UtcNow - last < TimeSpan.FromHours(20)) return;
+        await Task.Delay(5000);
+        try
+        {
+            var r = await Updater.GetLatestAsync();
+            _settings.LastUpdateCheck = DateTime.UtcNow;
+            _settings.Save();
+            if (r != null && Updater.IsNewer(r) && r.Version.ToString(3) != _settings.SkippedVersion) SetUpdate(r);
+        }
+        catch { /* offline or rate-limited: try again next start */ }
+    }
+
+    void SetUpdate(ReleaseInfo? r)
+    {
+        _update = r;
+        UpdateButton.Visibility = r != null ? Visibility.Visible : Visibility.Collapsed;
+        if (r != null) UpdateButton.Content = $"Update to {r.Version.ToString(3)}";
+    }
+
+    void About_Click(object sender, RoutedEventArgs e)
+    {
+        if (_about != null) { _about.Activate(); return; }
+        _about = new AboutWindow(_settings, _update, SetUpdate) { Owner = this };
+        _about.Closed += (_, _) => _about = null;
+        _about.Show();
+    }
 
     void OpenSettings(WatchRule? newRule)
     {

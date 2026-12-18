@@ -61,6 +61,8 @@ Get the latest version from [Releases](https://github.com/King0fgames/TaskScope/
 
 Requires Windows 10 or 11, x64. The builds aren't code-signed yet, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**. Settings are kept in `%AppData%\TaskScope` either way, and the uninstaller leaves them in place.
 
+**Updates.** TaskScope checks GitHub for a newer release once a day when it starts (turn this off under **About**). When one is out, an **Update to x.y.z** button appears in the toolbar. **Update now** downloads the new version, checks it against the release's `SHA256SUMS.txt`, and restarts TaskScope on it: the installed copy runs the new installer, the portable exe replaces itself. **About** also links to this page.
+
 To make a release, push a tag like `v1.0.0`. The [Release workflow](.github/workflows/release.yml) builds both downloads with checksums and creates a draft release.
 
 ## Requirements to build
