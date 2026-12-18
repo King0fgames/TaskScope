@@ -391,7 +391,8 @@ public partial class MainWindow : Window
             DPath.Text = g.Children.FirstOrDefault(c => c.Path.Length > 0)?.Path ?? "";
             DCmd.Text = "Expand the group to see each process's command line.";
         }
-        DPath.ToolTip = DPath.Text;
+        DPathLink.IsEnabled = System.IO.Path.IsPathFullyQualified(DPath.Text);
+        DPathLink.ToolTip = DPathLink.IsEnabled ? $"Open in File Explorer: {DPath.Text}" : DPath.Text;
         UpdateCpuUse(r);
         UpdateGpuUse(r);
         UpdateNetUse(r);
@@ -619,7 +620,19 @@ public partial class MainWindow : Window
     {
         var p = Targets().FirstOrDefault(x => x.Path.Length > 0);
         if (p == null) { StatusRight.Text = "No file path available for that process."; return; }
-        Process.Start("explorer.exe", $"/select,\"{p.Path}\"");
+        ShowInExplorer(p.Path);
+    }
+
+    void DPath_Click(object sender, RoutedEventArgs e)
+    {
+        if (System.IO.Path.IsPathFullyQualified(DPath.Text)) ShowInExplorer(DPath.Text);
+    }
+
+    /// <summary>Opens File Explorer at a file's folder with the file selected.</summary>
+    public static void ShowInExplorer(string path)
+    {
+        try { Process.Start("explorer.exe", $"/select,\"{path}\""); }
+        catch { /* explorer missing or path gone */ }
     }
 
     void Copy_Click(object sender, RoutedEventArgs e)
