@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     string _search = "";
     long _tick;
     SystemSample? _lastSys;
+    ResourceWindow? _resWin;
 
     public MainWindow()
     {
@@ -128,6 +129,7 @@ public partial class MainWindow : Window
         if (!_paused) RebuildView();
         UpdateDetails();
         UpdatePanel();
+        _resWin?.OnSnapshot(snap);
         StatusLeft.Text = $"{_procs.Count} processes · {snap.Sys.Threads:N0} threads · {snap.Sys.Handles:N0} handles" +
                           (_paused ? " · PAUSED" : $" · updates every {_timer.Interval.TotalSeconds:0.#} s");
         UpdateTrayText(snap.Sys);
@@ -616,6 +618,42 @@ public partial class MainWindow : Window
         OpenSettings(rule);
     }
 
+    void ResourceDetails_Click(object sender, RoutedEventArgs e) => OpenResourceWindow(null, -1);
+
+    void ResourceDetailsFor_Click(object sender, RoutedEventArgs e)
+    {
+        var t = Targets();
+        if (t.Count == 0) return;
+        // One process: filter by PID. A group of one app: filter by its image name.
+        string filter = t.Count == 1 ? t[0].Pid.ToString() : t.Select(p => p.ImageName).Distinct().Count() == 1 ? t[0].ImageName : "";
+        OpenResourceWindow(filter, (sender as MenuItem)?.Tag is string s && int.TryParse(s, out int tab) ? tab : -1);
+    }
+
+    void OpenResourceWindow(string? filter, int tab)
+    {
+        if (_resWin == null)
+        {
+            _resWin = new ResourceWindow();
+            _resWin.Closed += (_, _) => _resWin = null;
+            _resWin.Show();
+        }
+        else
+        {
+            if (_resWin.WindowState == WindowState.Minimized) _resWin.WindowState = WindowState.Normal;
+            _resWin.Activate();
+        }
+        if (filter != null) _resWin.SetFilter(filter);
+        if (tab >= 0) _resWin.ShowTab(tab);
+    }
+
+    void WaitChain_Click(object sender, RoutedEventArgs e)
+    {
+        var p = Targets().FirstOrDefault();
+        if (p == null) return;
+        new WaitChainWindow(p.Pid, p.ImageName, pid => _procs.Values.FirstOrDefault(x => x.Pid == pid)?.ImageName ?? $"PID {pid}")
+        { Owner = this }.ShowDialog();
+    }
+
     void OpenLocation_Click(object sender, RoutedEventArgs e)
     {
         var p = Targets().FirstOrDefault(x => x.Path.Length > 0);
@@ -804,6 +842,7 @@ public partial class MainWindow : Window
     void Window_Closing(object? sender, CancelEventArgs e)
     {
         _timer.Stop();
+        _resWin?.Close();
         var b = RestoreBounds;
         if (!b.IsEmpty) { _settings.Left = b.Left; _settings.Top = b.Top; _settings.Width = b.Width; _settings.Height = b.Height; }
         _settings.Maximized = WindowState == WindowState.Maximized;

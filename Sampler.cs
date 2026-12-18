@@ -12,6 +12,10 @@ public sealed class RawProc
 {
     public int Pid, ParentPid, Threads, Handles, SessionId, BasePriority;
     public long CreateTime, CpuTime, PrivateBytes, WorkingSet, IoBytes;
+    /// <summary>Private part of the working set; the rest of it is shareable.</summary>
+    public long WorkingSetPrivate;
+    /// <summary>Hard page faults since the process started (pages read back from disk).</summary>
+    public long HardFaults;
     public string Name = "";
     public bool Suspended;
     /// <summary>Per-thread id and total CPU time (100 ns units), used to count busy threads.</summary>
@@ -40,6 +44,8 @@ public sealed class ProcSample
     public Dictionary<string, double>? GpuEngines;
     /// <summary>Network bytes per second sent and received (only when the network trace is running).</summary>
     public double NetSend, NetRecv;
+    /// <summary>Hard page faults per second.</summary>
+    public double HardFaults;
 }
 
 public sealed class DiskSample
@@ -141,7 +147,7 @@ public sealed unsafe class Sampler : IDisposable
     readonly Stopwatch _clock = Stopwatch.StartNew();
     TimeSpan _lastAt;
     long _lastIdle, _lastKernel, _lastUser;
-    Dictionary<ProcKey, (long cpu, long io)> _prev = new();
+    Dictionary<ProcKey, (long cpu, long io, long hf)> _prev = new();
     Dictionary<int, long> _prevThreads = new();
     long[]? _coreIdle, _coreKernel, _coreUser;
     readonly Dictionary<ProcKey, ProcInfo> _info = new();
@@ -189,7 +195,7 @@ public sealed unsafe class Sampler : IDisposable
         sys.NetPerProcessError = _netTrace.Error;
         var netBytes = _netTrace.Available ? _netTrace.Take() : null;
 
-        var next = new Dictionary<ProcKey, (long, long)>(raws.Count);
+        var next = new Dictionary<ProcKey, (long, long, long)>(raws.Count);
         var nextThreads = new Dictionary<int, long>(_prevThreads.Count + 256);
         double busyThreshold = dt * 1e7 * 0.005; // 0.5% of one core
         var alive = new HashSet<ProcKey>();
@@ -204,12 +210,13 @@ public sealed unsafe class Sampler : IDisposable
             {
                 s.Cpu = Math.Clamp((r.CpuTime - p.cpu) / (dt * 1e7 * _cpuCount) * 100.0, 0, 100);
                 s.Disk = Math.Max(0, (r.IoBytes - p.io) / dt);
+                s.HardFaults = Math.Max(0, (r.HardFaults - p.hf) / dt);
             }
             if (havePrev && netBytes != null && netBytes.TryGetValue(r.Pid, out var nb))
             {
                 s.NetSend = nb.send / dt; s.NetRecv = nb.recv / dt;
             }
-            next[key] = (r.CpuTime, r.IoBytes);
+            next[key] = (r.CpuTime, r.IoBytes, r.HardFaults);
             for (int i = 0; i < r.ThreadIds.Length; i++)
             {
                 int tid = r.ThreadIds[i]; long t = r.ThreadTimes[i];
@@ -283,6 +290,8 @@ public sealed unsafe class Sampler : IDisposable
             var r = new RawProc
             {
                 Threads = threads,
+                WorkingSetPrivate = *(long*)(p + 8),
+                HardFaults = *(uint*)(p + 16),
                 CreateTime = *(long*)(p + 32),
                 CpuTime = *(long*)(p + 40) + *(long*)(p + 48),
                 BasePriority = *(int*)(p + 72),

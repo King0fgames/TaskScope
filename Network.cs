@@ -77,6 +77,8 @@ public sealed unsafe class NetTrace : IDisposable
     static NetTrace? _current;
     readonly object _lock = new();
     Dictionary<int, (long send, long recv)> _bytes = new();
+    Dictionary<NetFlowKey, (long send, long recv)> _flows = new();
+    volatile bool _collectFlows;
     ulong _session, _trace = InvalidHandle;
     Thread? _thread;
 
@@ -133,6 +135,27 @@ public sealed unsafe class NetTrace : IDisposable
         }
     }
 
+    /// <summary>The running trace, if any (there is at most one per TaskScope).</summary>
+    public static NetTrace? Current => _current;
+
+    /// <summary>Starts or stops splitting traffic by connection (the resource details window turns it on while open).</summary>
+    public bool CollectFlows
+    {
+        get => _collectFlows;
+        set { _collectFlows = value; if (!value) lock (_lock) _flows = new(); }
+    }
+
+    /// <summary>Bytes sent and received per connection (process + addresses + ports) since the last call.</summary>
+    public Dictionary<NetFlowKey, (long send, long recv)> TakeFlows()
+    {
+        lock (_lock)
+        {
+            var f = _flows;
+            _flows = new Dictionary<NetFlowKey, (long, long)>(Math.Max(16, f.Count));
+            return f;
+        }
+    }
+
     [UnmanagedCallersOnly]
     static void OnEvent(EVENT_RECORD* e)
     {
@@ -145,6 +168,7 @@ public sealed unsafe class NetTrace : IDisposable
             case 11: case 27: case 43: case 59: send = false; break;  // … received
             default: return;
         }
+        if (self._collectFlows) AddFlow(self, e, send);
         // Every send/receive event starts with PID (UInt32) and size (UInt32).
         int pid = *(int*)e->UserData;
         long size = *(uint*)((byte*)e->UserData + 4);
@@ -152,6 +176,26 @@ public sealed unsafe class NetTrace : IDisposable
         {
             var cur = self._bytes.GetValueOrDefault(pid);
             self._bytes[pid] = send ? (cur.send + size, cur.recv) : (cur.send, cur.recv + size);
+        }
+    }
+
+    /// <summary>
+    /// Every send/receive event continues PID, size with daddr, saddr (4 or 16 bytes each), dport, sport.
+    /// Ports are kept as logged; NetFlowKey.Resolve works out byte order and which side is local.
+    /// </summary>
+    static void AddFlow(NetTrace self, EVENT_RECORD* e, bool send)
+    {
+        bool v6 = e->Id is 26 or 27 or 58 or 59, udp = e->Id >= 42;
+        int a = v6 ? 16 : 4;
+        if (e->UserDataLength < 8 + 2 * a + 4) return;
+        byte* d = (byte*)e->UserData;
+        var key = new NetFlowKey(*(int*)d, udp, v6, NetFlowKey.Addr(d + 8, a), NetFlowKey.Addr(d + 8 + a, a),
+                                 *(ushort*)(d + 8 + 2 * a), *(ushort*)(d + 10 + 2 * a));
+        long size = *(uint*)(d + 4);
+        lock (self._lock)
+        {
+            var cur = self._flows.GetValueOrDefault(key);
+            self._flows[key] = send ? (cur.send + size, cur.recv) : (cur.send, cur.recv + size);
         }
     }
 
@@ -248,4 +292,24 @@ public sealed unsafe class NetTrace : IDisposable
     [DllImport("advapi32.dll", SetLastError = true)] static extern ulong OpenTraceW(EVENT_TRACE_LOGFILEW* log);
     [DllImport("advapi32.dll")] static extern int ProcessTrace(ulong* handles, uint count, IntPtr start, IntPtr end);
     [DllImport("advapi32.dll")] static extern int CloseTrace(ulong handle);
+}
+
+/// <summary>One connection's traffic as the network trace logs it: process, protocol, both addresses and ports.</summary>
+public readonly record struct NetFlowKey(int Pid, bool Udp, bool V6, UInt128 DAddr, UInt128 SAddr, ushort DPort, ushort SPort)
+{
+    internal static unsafe UInt128 Addr(byte* p, int len)
+    {
+        UInt128 v = 0;
+        new ReadOnlySpan<byte>(p, len).CopyTo(new Span<byte>(&v, 16));
+        return v;
+    }
+
+    public static System.Net.IPAddress ToIp(UInt128 v, bool v6)
+    {
+        Span<byte> b = stackalloc byte[16];
+        System.Runtime.InteropServices.MemoryMarshal.Write(b, in v);
+        return new System.Net.IPAddress(v6 ? b : b[..4]);
+    }
+
+    public static ushort Swap(ushort port) => (ushort)((port >> 8) | (port << 8));
 }

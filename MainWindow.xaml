@@ -128,6 +128,8 @@
                             ToolTip="Restart elevated so you can end, pause and inspect system and elevated processes" />
                     <Button x:Name="UpdateButton" Content="Update available" Margin="4,0" Click="About_Click"
                             Style="{DynamicResource AccentButtonStyle}" Visibility="Collapsed" />
+                    <Button Content="Resource details" Margin="4,0" Click="ResourceDetails_Click"
+                            ToolTip="Network connections and listening ports, memory per process, disk activity per file, handle and DLL search" />
                     <Button Content="Settings" Margin="4,0" Click="Settings_Click" />
                     <Button Content="About" Margin="4,0,0,0" Click="About_Click"
                             ToolTip="Version, updates and the GitHub page" />
@@ -305,6 +307,14 @@
                         </MenuItem>
                         <MenuItem x:Name="MiAffinity" Header="Set affinity…" Click="Affinity_Click" />
                         <Separator />
+                        <MenuItem Header="Resource details">
+                            <MenuItem Header="Network connections" Tag="0" Click="ResourceDetailsFor_Click" />
+                            <MenuItem Header="Memory" Tag="1" Click="ResourceDetailsFor_Click" />
+                            <MenuItem Header="Disk activity" Tag="2" Click="ResourceDetailsFor_Click" />
+                            <MenuItem Header="Handles and DLLs" Tag="3" Click="ResourceDetailsFor_Click" />
+                        </MenuItem>
+                        <MenuItem x:Name="MiWaitChain" Header="Analyze wait chain…" Click="WaitChain_Click"
+                                  ToolTip="See what a frozen app is waiting on, such as another process" />
                         <MenuItem Header="Watch memory…" Click="Watch_Click" />
                         <MenuItem Header="Open file location" Click="OpenLocation_Click" />
                         <MenuItem Header="Copy">
