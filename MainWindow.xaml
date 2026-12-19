@@ -126,12 +126,19 @@
                     <ToggleButton x:Name="TopToggle" Content="Always on top" Margin="4,0" Click="TopToggle_Click" />
                     <Button x:Name="AdminButton" Content="Run as admin" Margin="4,0" Click="AdminButton_Click"
                             ToolTip="Restart elevated so you can end, pause and inspect system and elevated processes" />
-                    <Button Content="Settings" Margin="4,0,0,0" Click="Settings_Click" />
+                    <Button x:Name="UpdateButton" Content="Update available" Margin="4,0" Click="About_Click"
+                            Style="{DynamicResource AccentButtonStyle}" Visibility="Collapsed" />
+                    <Button Content="Resource details" Margin="4,0" Click="ResourceDetails_Click"
+                            ToolTip="Network connections and listening ports, memory per process, disk activity per file, handle and DLL search" />
+                    <Button Content="Settings" Margin="4,0" Click="Settings_Click" />
+                    <Button Content="About" Margin="4,0,0,0" Click="About_Click"
+                            ToolTip="Version, updates and the GitHub page" />
                 </StackPanel>
             </DockPanel>
 
+            <StackPanel Grid.Row="1">
             <!-- Low memory banner -->
-            <Border x:Name="Banner" Grid.Row="1" Visibility="Collapsed" Margin="4,2,4,4" Padding="12,8" CornerRadius="6"
+            <Border x:Name="Banner" Visibility="Collapsed" Margin="4,2,4,4" Padding="12,8" CornerRadius="6"
                     BorderThickness="1" Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}"
                     BorderBrush="{DynamicResource SystemFillColorCriticalBrush}">
                 <DockPanel>
@@ -140,8 +147,22 @@
                 </DockPanel>
             </Border>
 
+            <!-- Network needs admin note -->
+            <Border x:Name="NetAdminNote" Visibility="Collapsed" Margin="4,2,4,4" Padding="12,6" CornerRadius="6"
+                    BorderThickness="1" Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Don't show again" Click="HideNetAdminNote_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    <Button DockPanel.Dock="Right" Content="Run as admin" Click="AdminButton_Click" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Style="{DynamicResource AccentButtonStyle}" />
+                    <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="Run TaskScope as admin for detailed network statistics: how much each app sends and receives. Without it you only see the totals per network adapter." />
+                </DockPanel>
+            </Border>
+            </StackPanel>
+
             <!-- Tiles -->
-            <UniformGrid Grid.Row="2" Columns="5" Margin="0,0,0,4">
+            <UniformGrid Grid.Row="2" Columns="6" Margin="0,0,0,4">
                 <Border x:Name="CpuTile" Tag="cpu" Style="{StaticResource ClickTile}" ToolTip="Click for cores and threads">
                     <StackPanel>
                         <TextBlock Text="CPU" Style="{StaticResource TileTitle}" />
@@ -181,6 +202,14 @@
                         <TextBlock x:Name="DiskValue" Style="{StaticResource TileValue}" />
                         <TextBlock x:Name="DiskSub" Style="{StaticResource TileSub}" Text="read + write, all processes" />
                         <local:Sparkline x:Name="DiskSpark" Height="34" Margin="0,6,0,0" Stroke="#2BB5C9" MinMax="1048576" />
+                    </StackPanel>
+                </Border>
+                <Border x:Name="NetTile" Tag="net" Style="{StaticResource ClickTile}" ToolTip="Sent + received over all network adapters. Click for each adapter and the apps using the network">
+                    <StackPanel>
+                        <TextBlock Text="Network" Style="{StaticResource TileTitle}" />
+                        <TextBlock x:Name="NetValue" Style="{StaticResource TileValue}" />
+                        <TextBlock x:Name="NetSub" Style="{StaticResource TileSub}" />
+                        <local:Sparkline x:Name="NetSpark" Height="34" Margin="0,6,0,0" Stroke="#D9669E" MinMax="131072" />
                     </StackPanel>
                 </Border>
             </UniformGrid>
@@ -278,6 +307,14 @@
                         </MenuItem>
                         <MenuItem x:Name="MiAffinity" Header="Set affinity…" Click="Affinity_Click" />
                         <Separator />
+                        <MenuItem Header="Resource details">
+                            <MenuItem Header="Network connections" Tag="0" Click="ResourceDetailsFor_Click" />
+                            <MenuItem Header="Memory" Tag="1" Click="ResourceDetailsFor_Click" />
+                            <MenuItem Header="Disk activity" Tag="2" Click="ResourceDetailsFor_Click" />
+                            <MenuItem Header="Handles and DLLs" Tag="3" Click="ResourceDetailsFor_Click" />
+                        </MenuItem>
+                        <MenuItem x:Name="MiWaitChain" Header="Analyze wait chain…" Click="WaitChain_Click"
+                                  ToolTip="See what a frozen app is waiting on, such as another process" />
                         <MenuItem Header="Watch memory…" Click="Watch_Click" />
                         <MenuItem x:Name="MiDump" Header="Create dump file">
                             <MenuItem Header="Full dump (all memory)" Tag="full" Click="Dump_Click" />
@@ -401,6 +438,32 @@
                             <DataTemplate><TextBlock Text="{Binding GpuSharedText}" Style="{StaticResource Num}" /></DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
+                    <DataGridTemplateColumn SortMemberPath="Net" Width="90">
+                        <DataGridTemplateColumn.Header>
+                            <TextBlock x:Name="NetHeader" Text="Network" ToolTip="Sent + received over the network (TCP and UDP)" />
+                        </DataGridTemplateColumn.Header>
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border Background="{Binding NetHeat}"><TextBlock Text="{Binding NetText}" Style="{StaticResource Num}" /></Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn SortMemberPath="NetSend" Width="86">
+                        <DataGridTemplateColumn.Header>
+                            <TextBlock Text="Upload" ToolTip="Network: sent by this process (upload)" />
+                        </DataGridTemplateColumn.Header>
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate><TextBlock Text="{Binding NetSendText}" Style="{StaticResource Num}" /></DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn SortMemberPath="NetRecv" Width="86">
+                        <DataGridTemplateColumn.Header>
+                            <TextBlock Text="Download" ToolTip="Network: received by this process (download)" />
+                        </DataGridTemplateColumn.Header>
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate><TextBlock Text="{Binding NetRecvText}" Style="{StaticResource Num}" /></DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTemplateColumn Header="Threads" SortMemberPath="Threads" Width="70">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate><TextBlock Text="{Binding ThreadsText}" Style="{StaticResource Num}" Opacity="0.75" /></DataTemplate>
@@ -435,15 +498,17 @@
                                 <StackPanel>
                                     <TextBlock x:Name="DName" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="DSub" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
+                                        <Run Text="Path " /><Hyperlink x:Name="DPathLink" Click="DPath_Click"><Run x:Name="DPath" /></Hyperlink>
+                                    </TextBlock>
                                     <TextBlock x:Name="DCpuUse" Opacity="0.85" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                                     <TextBlock Opacity="0.85" TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
                                         <Run x:Name="DAffinityText" /><Hyperlink x:Name="DAffinityLink" Click="Affinity_Click">Change…</Hyperlink>
                                     </TextBlock>
                                     <TextBlock x:Name="DGpuUse" Opacity="0.85" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                                    <TextBlock x:Name="DNetUse" Opacity="0.85" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
                                 </StackPanel>
                             </DockPanel>
-                            <TextBlock DockPanel.Dock="Top" Text="Path" FontSize="11" Opacity="0.6" Margin="0,8,0,0" />
-                            <TextBlock x:Name="DPath" DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" />
                             <TextBlock DockPanel.Dock="Top" Text="Command line" FontSize="11" Opacity="0.6" Margin="0,6,0,0" />
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <TextBlock x:Name="DCmd" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12" Opacity="0.85" />

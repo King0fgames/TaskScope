@@ -25,7 +25,7 @@ public partial class MainWindow : Window
     readonly Dictionary<string, GroupRow> _groups = new(StringComparer.OrdinalIgnoreCase);
     readonly ObservableCollection<Row> _rows = new();
     readonly DispatcherTimer _timer = new();
-    readonly RingBuffer _cpuHist = new(60), _memHist = new(60), _commitHist = new(60), _gpuHist = new(60), _diskHist = new(60);
+    readonly RingBuffer _cpuHist = new(60), _memHist = new(60), _commitHist = new(60), _gpuHist = new(60), _diskHist = new(60), _netHist = new(60);
     readonly HashSet<ProcKey> _watchFired = new();
     readonly bool _elevated;
     WinForms.NotifyIcon? _tray;
@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     string _search = "";
     long _tick;
     SystemSample? _lastSys;
+    ResourceWindow? _resWin;
 
     public MainWindow()
     {
@@ -44,12 +45,13 @@ public partial class MainWindow : Window
 
         ProcGrid.ItemsSource = _rows;
         CpuSpark.Data = _cpuHist; MemSpark.Data = _memHist; CommitSpark.Data = _commitHist;
-        GpuSpark.Data = _gpuHist; DiskSpark.Data = _diskHist;
+        GpuSpark.Data = _gpuHist; DiskSpark.Data = _diskHist; NetSpark.Data = _netHist;
 
         GroupToggle.IsChecked = _settings.GroupByApp;
         TopToggle.IsChecked = Topmost = _settings.AlwaysOnTop;
         RestorePlacement();
         ApplySortGlyph();
+        InitColumns();
         SetupTray();
         InitPanel();
 
@@ -61,6 +63,7 @@ public partial class MainWindow : Window
             await Task.Delay(400);
             Tick();
             _timer.Start();
+            await CheckForUpdatesOnStartup();
         };
         PreviewKeyDown += Window_PreviewKeyDown;
         Closing += Window_Closing;
@@ -87,6 +90,11 @@ public partial class MainWindow : Window
         _lastSys = snap.Sys;
         Row.MemScale = Math.Max(GB, snap.Sys.PhysTotal / 4.0);
         Row.GpuIndex = snap.Sys.Gpus.ToDictionary(a => a.Luid, a => a.Index);
+        Row.NetAvailable = snap.Sys.NetPerProcess;
+        NetHeader.ToolTip = snap.Sys.NetPerProcess ? "Sent + received over the network (TCP and UDP)"
+            : _elevated ? $"Per-process network isn't available ({snap.Sys.NetPerProcessError})"
+            : "Per-process network needs administrator rights: click “Run as admin”";
+        UpdateNetAdminNote();
 
         foreach (var s in snap.Procs)
         {
@@ -121,6 +129,7 @@ public partial class MainWindow : Window
         if (!_paused) RebuildView();
         UpdateDetails();
         UpdatePanel();
+        _resWin?.OnSnapshot(snap);
         StatusLeft.Text = $"{_procs.Count} processes · {snap.Sys.Threads:N0} threads · {snap.Sys.Handles:N0} handles" +
                           (_paused ? " · PAUSED" : $" · updates every {_timer.Interval.TotalSeconds:0.#} s");
         UpdateTrayText(snap.Sys);
@@ -135,6 +144,7 @@ public partial class MainWindow : Window
             _commitHist.Add(s.CommitLimit > 0 ? (s.CommitLimit - s.CommitAvail) * 100.0 / s.CommitLimit : 0);
             _gpuHist.Add(s.Gpu);
             _diskHist.Add(s.Disk);
+            _netHist.Add(s.NetSend + s.NetRecv);
         }
         CpuValue.Text = Fmt.Pct(s.Cpu);
         CpuSub.Text = $"{Environment.ProcessorCount} logical processors";
@@ -172,17 +182,19 @@ public partial class MainWindow : Window
         DiskSub.Text = s.Disks.Count > 0 ? $"{s.Disks.Count} disk{(s.Disks.Count == 1 ? "" : "s")} · busiest {s.Disks.Max(d => d.Active):0}% active"
                                          : "read + write, all processes";
 
+        NetValue.Text = Fmt.NetRate(s.NetSend + s.NetRecv);
+        NetSub.Text = s.Nets.Count == 0 ? "no network counters" : $"↑ {Fmt.NetRate(s.NetSend)} · ↓ {Fmt.NetRate(s.NetRecv)}";
 
         // The open tile gets an accent outline (the commit tile stays red while memory is low).
         var accent = TryFindResource("AccentFillColorDefaultBrush") as Brush ?? Brushes.DodgerBlue;
-        foreach (var tile in new[] { CpuTile, MemTile, CommitTile, GpuTile, DiskTile })
+        foreach (var tile in new[] { CpuTile, MemTile, CommitTile, GpuTile, DiskTile, NetTile })
         {
             if (tile == CommitTile && low) continue;
             if ((string)tile.Tag == _settings.OpenPanel) tile.BorderBrush = accent;
             else tile.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         }
 
-        CpuSpark.Refresh(); MemSpark.Refresh(); CommitSpark.Refresh(); GpuSpark.Refresh(); DiskSpark.Refresh();
+        CpuSpark.Refresh(); MemSpark.Refresh(); CommitSpark.Refresh(); GpuSpark.Refresh(); DiskSpark.Refresh(); NetSpark.Refresh();
     }
 
     /// <summary>"3D 12% · 1.2 / 8.0 GB dedicated": the busiest engine type and dedicated memory.</summary>
@@ -281,6 +293,9 @@ public partial class MainWindow : Window
             "WorkingSet" => a.WorkingSet.CompareTo(b.WorkingSet),
             "Disk" => a.Disk.CompareTo(b.Disk),
             "Gpu" => a.Gpu.CompareTo(b.Gpu),
+            "Net" => a.Net.CompareTo(b.Net),
+            "NetSend" => a.NetSend.CompareTo(b.NetSend),
+            "NetRecv" => a.NetRecv.CompareTo(b.NetRecv),
             "GpuMem" => a.GpuMem.CompareTo(b.GpuMem),
             "GpuShared" => a.GpuShared.CompareTo(b.GpuShared),
             "GpuEngine" => string.CompareOrdinal(a.GpuEngineText, b.GpuEngineText) is int e && e != 0 ? e : a.Gpu.CompareTo(b.Gpu),
@@ -378,9 +393,11 @@ public partial class MainWindow : Window
             DPath.Text = g.Children.FirstOrDefault(c => c.Path.Length > 0)?.Path ?? "";
             DCmd.Text = "Expand the group to see each process's command line.";
         }
-        DPath.ToolTip = DPath.Text;
+        DPathLink.IsEnabled = System.IO.Path.IsPathFullyQualified(DPath.Text);
+        DPathLink.ToolTip = DPathLink.IsEnabled ? $"Open in File Explorer: {DPath.Text}" : DPath.Text;
         UpdateCpuUse(r);
         UpdateGpuUse(r);
+        UpdateNetUse(r);
         DCpu.Data = r.CpuHist; DMem.Data = r.MemHist;
         DCpu.Refresh(); DMem.Refresh();
         DCpuVal.Text = r.CpuText; DMemVal.Text = r.PrivateText;
@@ -455,6 +472,7 @@ public partial class MainWindow : Window
 
     void ProcGrid_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        if (OpenColumnsMenu(e)) return;
         var t = Targets();
         if (t.Count == 0) { e.Handled = true; return; }
         MiSuspend.IsEnabled = t.Any(p => !p.Suspended);
@@ -601,6 +619,42 @@ public partial class MainWindow : Window
         OpenSettings(rule);
     }
 
+    void ResourceDetails_Click(object sender, RoutedEventArgs e) => OpenResourceWindow(null, -1);
+
+    void ResourceDetailsFor_Click(object sender, RoutedEventArgs e)
+    {
+        var t = Targets();
+        if (t.Count == 0) return;
+        // One process: filter by PID. A group of one app: filter by its image name.
+        string filter = t.Count == 1 ? t[0].Pid.ToString() : t.Select(p => p.ImageName).Distinct().Count() == 1 ? t[0].ImageName : "";
+        OpenResourceWindow(filter, (sender as MenuItem)?.Tag is string s && int.TryParse(s, out int tab) ? tab : -1);
+    }
+
+    void OpenResourceWindow(string? filter, int tab)
+    {
+        if (_resWin == null)
+        {
+            _resWin = new ResourceWindow();
+            _resWin.Closed += (_, _) => _resWin = null;
+            _resWin.Show();
+        }
+        else
+        {
+            if (_resWin.WindowState == WindowState.Minimized) _resWin.WindowState = WindowState.Normal;
+            _resWin.Activate();
+        }
+        if (filter != null) _resWin.SetFilter(filter);
+        if (tab >= 0) _resWin.ShowTab(tab);
+    }
+
+    void WaitChain_Click(object sender, RoutedEventArgs e)
+    {
+        var p = Targets().FirstOrDefault();
+        if (p == null) return;
+        new WaitChainWindow(p.Pid, p.ImageName, pid => _procs.Values.FirstOrDefault(x => x.Pid == pid)?.ImageName ?? $"PID {pid}")
+        { Owner = this }.ShowDialog();
+    }
+
     bool _dumping;
 
     async void Dump_Click(object sender, RoutedEventArgs e)
@@ -665,7 +719,19 @@ public partial class MainWindow : Window
     {
         var p = Targets().FirstOrDefault(x => x.Path.Length > 0);
         if (p == null) { StatusRight.Text = "No file path available for that process."; return; }
-        Process.Start("explorer.exe", $"/select,\"{p.Path}\"");
+        ShowInExplorer(p.Path);
+    }
+
+    void DPath_Click(object sender, RoutedEventArgs e)
+    {
+        if (System.IO.Path.IsPathFullyQualified(DPath.Text)) ShowInExplorer(DPath.Text);
+    }
+
+    /// <summary>Opens File Explorer at a file's folder with the file selected.</summary>
+    public static void ShowInExplorer(string path)
+    {
+        try { Process.Start("explorer.exe", $"/select,\"{path}\""); }
+        catch { /* explorer missing or path gone */ }
     }
 
     void Copy_Click(object sender, RoutedEventArgs e)
@@ -715,6 +781,60 @@ public partial class MainWindow : Window
     }
 
     void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings(null);
+
+    /// <summary>
+    /// Without admin rights the per-app network trace can't start, so say so while network numbers are on screen
+    /// (a network column or the network panel), until the user hides it.
+    /// </summary>
+    void UpdateNetAdminNote()
+    {
+        bool netShown = _settings.OpenPanel == "net" ||
+                        ProcGrid.Columns.Any(c => c.SortMemberPath is "Net" or "NetSend" or "NetRecv" && c.Visibility == Visibility.Visible);
+        bool show = !_elevated && _lastSys is { NetPerProcess: false } && !_settings.HideNetAdminNote && netShown;
+        NetAdminNote.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void HideNetAdminNote_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.HideNetAdminNote = true;
+        _settings.Save();
+        UpdateNetAdminNote();
+    }
+
+    // ───────────────────────── updates ─────────────────────────
+
+    ReleaseInfo? _update;
+    AboutWindow? _about;
+
+    async Task CheckForUpdatesOnStartup()
+    {
+        if (!_settings.CheckForUpdates || Environment.GetCommandLineArgs().Contains("--no-update-check")) return;
+        if (_settings.LastUpdateCheck is DateTime last && DateTime.UtcNow - last < TimeSpan.FromHours(20)) return;
+        await Task.Delay(5000);
+        try
+        {
+            var r = await Updater.GetLatestAsync();
+            _settings.LastUpdateCheck = DateTime.UtcNow;
+            _settings.Save();
+            if (r != null && Updater.IsNewer(r) && r.Version.ToString(3) != _settings.SkippedVersion) SetUpdate(r);
+        }
+        catch { /* offline or rate-limited: try again next start */ }
+    }
+
+    void SetUpdate(ReleaseInfo? r)
+    {
+        _update = r;
+        UpdateButton.Visibility = r != null ? Visibility.Visible : Visibility.Collapsed;
+        if (r != null) UpdateButton.Content = $"Update to {r.Version.ToString(3)}";
+    }
+
+    void About_Click(object sender, RoutedEventArgs e)
+    {
+        if (_about != null) { _about.Activate(); return; }
+        _about = new AboutWindow(_settings, _update, SetUpdate) { Owner = this };
+        _about.Closed += (_, _) => _about = null;
+        _about.Show();
+    }
 
     void OpenSettings(WatchRule? newRule)
     {
@@ -783,6 +903,7 @@ public partial class MainWindow : Window
     void Window_Closing(object? sender, CancelEventArgs e)
     {
         _timer.Stop();
+        _resWin?.Close();
         var b = RestoreBounds;
         if (!b.IsEmpty) { _settings.Left = b.Left; _settings.Top = b.Top; _settings.Width = b.Width; _settings.Height = b.Height; }
         _settings.Maximized = WindowState == WindowState.Maximized;

@@ -1,0 +1,106 @@
+<Window x:Class="TaskScope.ResourceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TaskScope · Resource details" Width="1180" Height="760" MinWidth="700" MinHeight="420"
+        WindowStartupLocation="CenterScreen" FontSize="13">
+    <DockPanel Margin="12,10,12,8">
+        <!-- Filter and admin note -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="True">
+            <Grid DockPanel.Dock="Left" Width="300">
+                <TextBox x:Name="FilterBox" TextChanged="FilterBox_TextChanged" VerticalContentAlignment="Center" />
+                <TextBlock x:Name="FilterHint" Text="Filter by process name or PID" IsHitTestVisible="False"
+                           Opacity="0.5" VerticalAlignment="Center" Margin="12,0,0,0" />
+            </Grid>
+            <Button x:Name="ClearFilter" DockPanel.Dock="Left" Content="Show all" Margin="8,0,0,0" Click="ClearFilter_Click" />
+            <Border x:Name="AdminNote" Margin="16,0,0,0" Padding="10,4" CornerRadius="4" BorderThickness="1"
+                    Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Visibility="Collapsed">
+                <TextBlock TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                    <Run x:Name="AdminNoteText" /> <Hyperlink Click="RunAsAdmin_Click">Run as admin</Hyperlink>
+                </TextBlock>
+            </Border>
+        </DockPanel>
+
+        <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Opacity="0.7" Margin="2,6,0,0" TextTrimming="CharacterEllipsis" />
+
+        <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged">
+            <!-- Network -->
+            <TabItem Header="Network">
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="2*" MinHeight="80" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" MinHeight="60" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="ConnTitle" FontWeight="SemiBold" Margin="2,0,0,4" />
+                    <DataGrid x:Name="ConnGrid" Grid.Row="1" />
+                    <GridSplitter Grid.Row="2" Height="8" HorizontalAlignment="Stretch" Background="Transparent" ResizeBehavior="PreviousAndNext" />
+                    <TextBlock x:Name="ListenTitle" Grid.Row="3" FontWeight="SemiBold" Margin="2,0,0,4" />
+                    <DataGrid x:Name="ListenGrid" Grid.Row="4" />
+                </Grid>
+            </TabItem>
+
+            <!-- Memory -->
+            <TabItem Header="Memory">
+                <DockPanel Margin="0,8,0,0">
+                    <StackPanel DockPanel.Dock="Top" Margin="2,0,2,10">
+                        <TextBlock Text="Physical memory" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <Border CornerRadius="3" ClipToBounds="True" Height="26"
+                                BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                            <Grid x:Name="MemBar">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="0*" />
+                                    <ColumnDefinition Width="0*" />
+                                    <ColumnDefinition Width="0*" />
+                                    <ColumnDefinition Width="0*" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+                                <Rectangle Grid.Column="0" Fill="#8A8F98" ToolTip="Hardware reserved: kept by the BIOS and drivers for devices" />
+                                <Rectangle Grid.Column="1" Fill="#3FB37F" ToolTip="In use: used by processes, drivers and Windows" />
+                                <Rectangle Grid.Column="2" Fill="#E8A33D" ToolTip="Modified: changed data that must be written to disk before the memory can be reused" />
+                                <Rectangle Grid.Column="3" Fill="#3B8EEA" ToolTip="Standby: cached data and code not in use right now; available when needed" />
+                                <Rectangle Grid.Column="4" Fill="#2A3B8EEA" ToolTip="Free: holds nothing useful, ready to use right away" />
+                            </Grid>
+                        </Border>
+                        <WrapPanel x:Name="MemLegend" Margin="0,6,0,0" />
+                        <TextBlock x:Name="MemSummary" Opacity="0.75" Margin="0,2,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock x:Name="MemTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="2,0,0,4" />
+                    <DataGrid x:Name="MemGrid" />
+                </DockPanel>
+            </TabItem>
+
+            <!-- Disk -->
+            <TabItem Header="Disk">
+                <DockPanel Margin="0,8,0,0">
+                    <TextBlock x:Name="DiskTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="2,0,0,4" TextWrapping="Wrap" />
+                    <DataGrid x:Name="DiskGrid" />
+                </DockPanel>
+            </TabItem>
+
+            <!-- Handles and modules -->
+            <TabItem Header="Handles and modules">
+                <DockPanel Margin="0,8,0,0">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Grid DockPanel.Dock="Left" Width="340">
+                            <TextBox x:Name="HandleQuery" VerticalContentAlignment="Center" KeyDown="HandleSearch_KeyDown" TextChanged="HandleSearch_TextChanged" />
+                            <TextBlock x:Name="HandleHint" Text="Search handles and DLLs, e.g. a file or folder name" IsHitTestVisible="False"
+                                       Opacity="0.5" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </Grid>
+                        <Button x:Name="HandleGo" DockPanel.Dock="Left" Content="Search" Margin="8,0,0,0" Click="HandleGo_Click"
+                                Style="{DynamicResource AccentButtonStyle}" />
+                        <ComboBox x:Name="HandleKind" DockPanel.Dock="Left" Margin="8,0,0,0" SelectedIndex="0" MinWidth="150">
+                            <ComboBoxItem Content="Handles and modules" />
+                            <ComboBoxItem Content="Handles only" />
+                            <ComboBoxItem Content="Modules (DLLs) only" />
+                        </ComboBox>
+                        <TextBlock x:Name="HandleStatus" Margin="12,0,0,0" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DataGrid x:Name="HandleGrid" />
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

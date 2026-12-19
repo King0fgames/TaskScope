@@ -18,23 +18,25 @@ public partial class MainWindow
     public int CellColumns { get => (int)GetValue(CellColumnsProperty); set => SetValue(CellColumnsProperty, value); }
 
     // Per-app stacked histories behind the five tiles (values match each tile's scale).
-    readonly StackedHistory _cpuStack = new(60), _memStack = new(60), _commitStack = new(60), _gpuStack = new(60), _diskStack = new(60);
+    readonly StackedHistory _cpuStack = new(60), _memStack = new(60), _commitStack = new(60), _gpuStack = new(60), _diskStack = new(60), _netStack = new(60);
+    /// <summary>Whole-system network split by direction, for the Upload / Download view.</summary>
+    readonly StackedHistory _netDirStack = new(60, "Receive", "Send");
 
     readonly CpuTopology _topology = CpuTopology.Load(Math.Min(Environment.ProcessorCount, 64));
     readonly ObservableCollection<ChartCell> _threadCells = new(), _coreCells = new(), _diskCells = new(), _gpuCells = new(),
-        _gpuEngineCells = new(), _gpuMemCells = new();
+        _gpuEngineCells = new(), _gpuMemCells = new(), _netCells = new();
     /// <summary>Engines (adapter|type) that have been at least 0.5% busy, so they get a graph.</summary>
     readonly HashSet<string> _gpuEnginesUsed = new();
     ulong _selAffinity, _sysAffinity;
 
-    static readonly Brush CpuBlue = Frozen("#3B8EEA"), DiskTeal = Frozen("#2BB5C9"), GpuGreen = Frozen("#3FB37F"), GpuMemGreen = Frozen("#7CC47F");
+    static readonly Brush CpuBlue = Frozen("#3B8EEA"), DiskTeal = Frozen("#2BB5C9"), GpuGreen = Frozen("#3FB37F"), GpuMemGreen = Frozen("#7CC47F"), NetPink = Frozen("#D9669E");
     static Brush Frozen(string hex) { var b = (Brush)new BrushConverter().ConvertFromString(hex)!; b.Freeze(); return b; }
 
     void InitPanel()
     {
         StackToggle.IsChecked = _settings.StackedGraphs;
         CpuSpark.Stack = _cpuStack; MemSpark.Stack = _memStack; CommitSpark.Stack = _commitStack;
-        GpuSpark.Stack = _gpuStack; DiskSpark.Stack = _diskStack;
+        GpuSpark.Stack = _gpuStack; DiskSpark.Stack = _diskStack; NetSpark.Stack = _netStack;
         ApplyStackedToTiles();
         ShowPanel(_settings.OpenPanel);
     }
@@ -46,28 +48,54 @@ public partial class MainWindow
         double physTotal = Math.Max(1, s.PhysTotal), commitLimit = Math.Max(1, s.CommitLimit);
         var cpu = new Dictionary<string, double>(); var mem = new Dictionary<string, double>();
         var commit = new Dictionary<string, double>(); var gpu = new Dictionary<string, double>();
-        var disk = new Dictionary<string, double>();
+        var disk = new Dictionary<string, double>(); var net = new Dictionary<string, double>();
         foreach (var g in _groups.Values)
         {
             string k = g.ImageName;
-            foreach (var st in new[] { _cpuStack, _memStack, _commitStack, _gpuStack, _diskStack }) st.Labels[k] = g.Name;
+            foreach (var st in new[] { _cpuStack, _memStack, _commitStack, _gpuStack, _diskStack, _netStack }) st.Labels[k] = g.Name;
             if (g.Cpu > 0) cpu[k] = g.Cpu;
             if (g.WorkingSet > 0) mem[k] = g.WorkingSet * 100.0 / physTotal;
             if (g.Private > 0) commit[k] = g.Private * 100.0 / commitLimit;
             if (g.Gpu > 0) gpu[k] = g.Gpu;
             if (g.Disk > 0) disk[k] = g.Disk;
+            if (g.Net > 0) net[k] = g.Net;
         }
         _cpuStack.Add(s.Cpu, cpu);
         _memStack.Add((s.PhysTotal - s.PhysAvail) * 100.0 / physTotal, mem);
         _commitStack.Add((s.CommitLimit - s.CommitAvail) * 100.0 / commitLimit, commit);
         _gpuStack.Add(s.Gpu, gpu);
         _diskStack.Add(s.Disk, disk);
+        _netStack.Add(s.NetSend + s.NetRecv, net);
+        _netDirStack.Add(s.NetSend + s.NetRecv, new() { ["Receive"] = s.NetRecv, ["Send"] = s.NetSend });
 
         RecordCpuCells(s);
         RecordDiskCells(s);
         RecordGpuCells(s);
         RecordGpuEngineCells(s);
         RecordGpuMemCells(s);
+        RecordNetCells(s);
+    }
+
+    void RecordNetCells(SystemSample s)
+    {
+        foreach (var c in _netCells) c.Seen = false;
+        foreach (var a in s.Nets)
+        {
+            var cell = _netCells.FirstOrDefault(c => c.Key == a.Name);
+            if (cell == null)
+            {
+                cell = new ChartCell(a.Name, new StackedHistory(60, "Receive", "Send")) { MinMax = 131072, Stroke = NetPink, Label = a.Name };
+                _netCells.Add(cell);
+            }
+            cell.Seen = true;
+            cell.Data.Add(a.Send + a.Recv);
+            cell.Stack.Add(a.Send + a.Recv, new() { ["Receive"] = a.Recv, ["Send"] = a.Send });
+            cell.ValueText = Fmt.NetRate(a.Send + a.Recv);
+            cell.Sub = $"↑ {Fmt.NetRate(a.Send)} · ↓ {Fmt.NetRate(a.Recv)}";
+            cell.Tip = $"{a.Name}\nUpload {Fmt.NetRate(a.Send)} · Download {Fmt.NetRate(a.Recv)}" + (a.Bandwidth > 0 ? $"\nLink speed {Fmt.LinkSpeed(a.Bandwidth)}" +
+                       $" · {(a.Send + a.Recv) * 8 * 100 / a.Bandwidth:0.#}% used" : "");
+        }
+        foreach (var gone in _netCells.Where(c => !c.Seen).ToList()) _netCells.Remove(gone);
     }
 
     void RecordCpuCells(SystemSample s)
@@ -275,7 +303,7 @@ public partial class MainWindow
     void ApplyStackedToTiles()
     {
         bool st = _settings.StackedGraphs;
-        foreach (var sp in new[] { CpuSpark, MemSpark, CommitSpark, GpuSpark, DiskSpark }) sp.Stacked = st;
+        foreach (var sp in new[] { CpuSpark, MemSpark, CommitSpark, GpuSpark, DiskSpark, NetSpark }) sp.Stacked = st;
     }
 
     void ShowPanel(string? res)
@@ -284,6 +312,7 @@ public partial class MainWindow
         ViewButtons.Children.Clear();
         if (res == "cpu") AddViewButtons(("overall", "Overall"), ("cores", "Cores"), ("threads", "Threads"));
         if (res == "gpu") AddViewButtons(("overall", "Overall"), ("engines", "Engines"), ("gpus", "Per GPU"), ("memory", "Memory"));
+        if (res == "net") AddViewButtons(("updown", "Upload / download"), ("overall", "Apps"), ("adapters", "Adapters"));
         UpdatePanel();
         if (_lastSys != null) UpdateTiles(_lastSys, record: false);
     }
@@ -295,7 +324,12 @@ public partial class MainWindow
             var b = new ToggleButton { Content = label, Tag = key, Margin = new Thickness(4, 0, 0, 0) };
             b.Click += (_, _) =>
             {
-                if (_settings.OpenPanel == "cpu") _settings.CpuView = key; else _settings.GpuView = key;
+                switch (_settings.OpenPanel)
+                {
+                    case "cpu": _settings.CpuView = key; break;
+                    case "net": _settings.NetView = key; break;
+                    default: _settings.GpuView = key; break;
+                }
                 UpdatePanel();
             };
             ViewButtons.Children.Add(b);
@@ -307,6 +341,7 @@ public partial class MainWindow
         "cpu" => _settings.CpuView,
         "gpu" => _settings.GpuView,
         "disk" => "disks",
+        "net" => _settings.NetView,
         _ => "overall",
     };
 
@@ -324,7 +359,7 @@ public partial class MainWindow
         int eCores = _topology.CoreIsEfficiency.Count(x => x);
         string cpuShape = $"{nLogical} logical processors on {_topology.CoreThreads.Count} cores" +
                           (_topology.Hybrid ? $" ({_topology.CoreThreads.Count - eCores} P + {eCores} E)" : "");
-        PanelTitle.Text = res switch { "cpu" => "CPU", "mem" => "Memory (RAM)", "commit" => "Commit", "gpu" => "GPU", _ => "Disks" };
+        PanelTitle.Text = res switch { "cpu" => "CPU", "mem" => "Memory (RAM)", "commit" => "Commit", "gpu" => "GPU", "net" => "Network", _ => "Disks" };
         PanelSub.Text = s == null ? "" : res switch
         {
             "cpu" => $"{Fmt.Pct(s.Cpu)} · {cpuShape}" +
@@ -333,15 +368,17 @@ public partial class MainWindow
             "commit" => $"{Fmt.Gb(s.CommitLimit - s.CommitAvail)} of {Fmt.Gb(s.CommitLimit)} committed · {Fmt.Gb(s.CommitAvail)} free",
             "gpu" => $"{_gpuCells.Count} GPU{(_gpuCells.Count == 1 ? "" : "s")} · busiest engine {Fmt.Pct(s.Gpu)}" +
                      $" · {UsedOf(s.GpuMem, s.GpuMemTotal)} dedicated · {Fmt.Bytes(s.GpuShared)} shared",
+            "net" => $"{_netCells.Count} adapter{(_netCells.Count == 1 ? "" : "s")} · ↑ Upload {Fmt.NetRate(s.NetSend)} · ↓ Download {Fmt.NetRate(s.NetRecv)}" +
+                     (s.NetPerProcess ? "" : _elevated ? " · per-app network unavailable" : " · run as admin for detailed per-app network statistics"),
             _ => $"{_diskCells.Count} disk{(_diskCells.Count == 1 ? "" : "s")} · {Fmt.Rate(s.Disk)} by all processes",
         };
 
-        if (view is "cores" or "threads" or "gpus" or "engines" or "memory" or "disks")
+        if (view is "cores" or "threads" or "gpus" or "engines" or "memory" or "disks" or "adapters")
         {
             var cells = view switch
             {
                 "cores" => _coreCells, "threads" => _threadCells, "gpus" => _gpuCells,
-                "engines" => _gpuEngineCells, "memory" => _gpuMemCells, _ => _diskCells,
+                "engines" => _gpuEngineCells, "memory" => _gpuMemCells, "adapters" => _netCells, _ => _diskCells,
             };
             BigView.Visibility = Visibility.Collapsed;
             CellsView.Visibility = Visibility.Visible;
@@ -349,7 +386,7 @@ public partial class MainWindow
             int n = Math.Max(1, cells.Count);
             int rows = view switch
             {
-                "gpus" or "disks" or "memory" => n <= 4 ? 1 : 2,
+                "gpus" or "disks" or "memory" or "adapters" => n <= 4 ? 1 : 2,
                 "engines" => n <= 6 ? 1 : 2,
                 _ => n <= 8 ? 1 : n <= 16 ? 2 : n <= 48 ? 3 : 4,
             };
@@ -358,7 +395,7 @@ public partial class MainWindow
             for (int i = 0; i < cells.Count; i++)
             {
                 var c = cells[i];
-                c.Stacked = stacked;
+                c.Stacked = stacked || view == "adapters"; // adapters always show upload vs. download
                 c.Highlight = restricted && view switch
                 {
                     "threads" => i < 64 && (_selAffinity & (1UL << i)) != 0,
@@ -367,11 +404,12 @@ public partial class MainWindow
                 };
                 c.Bump();
             }
-            HeaderLegend.ItemsSource = !stacked ? null : view switch
+            HeaderLegend.ItemsSource = view == "adapters" ? FixedLegend(("Download", 0), ("Upload", 1)) : !stacked ? null : view switch
             {
                 "gpus" or "engines" => AppLegend(_gpuStack, Fmt.Pct, swatches: true, withValues: false),
                 "memory" => null,
                 "disks" => FixedLegend(("Read", 0), ("Write", 1)),
+                "adapters" => null,
                 _ => FixedLegend(("User", 0), ("Kernel", 1)),
             };
             return;
@@ -386,8 +424,22 @@ public partial class MainWindow
             "mem" => (_memStack, _memHist, 100.0, 1.0, Frozen("#A66BFF"), v => Fmt.Bytes(v / 100 * (s?.PhysTotal ?? 0))),
             "commit" => (_commitStack, _commitHist, 100.0, 1.0, Frozen("#E8A33D"), v => Fmt.Bytes(v / 100 * (s?.CommitLimit ?? 0))),
             "gpu" => (_gpuStack, _gpuHist, 100.0, 1.0, GpuGreen, Fmt.Pct),
+            "net" => (_netStack, _netHist, 0.0, 131072.0, NetPink, (Func<double, string>)Fmt.NetRate),
             _ => (_diskStack, _diskHist, 0.0, 1048576.0, DiskTeal, (Func<double, string>)Fmt.Rate),
         };
+        if (res == "net" && view == "updown")
+        {
+            // Whole-system upload and download, always stacked so the two directions stay apart.
+            BigGraph.Data = _netHist; BigGraph.Stack = _netDirStack; BigGraph.FixedMax = 0; BigGraph.MinMax = 131072;
+            BigGraph.Stroke = NetPink; BigGraph.Stacked = true; BigGraph.Version++;
+            LegendTitle.Text = "Now";
+            Legend.ItemsSource = new List<LegendItem>
+            {
+                new() { Swatch = ChartPalette.Slot(1), Label = "↑ Upload", Value = Fmt.NetRate(s?.NetSend ?? 0) },
+                new() { Swatch = ChartPalette.Slot(0), Label = "↓ Download", Value = Fmt.NetRate(s?.NetRecv ?? 0) },
+            };
+            return;
+        }
         BigGraph.Data = data; BigGraph.Stack = stack; BigGraph.FixedMax = fixedMax; BigGraph.MinMax = minMax;
         BigGraph.Stroke = stroke; BigGraph.Stacked = stacked; BigGraph.Version++;
         LegendTitle.Text = stacked ? "Colors · now" : "Top apps · now";
@@ -464,6 +516,14 @@ public partial class MainWindow
         DGpuUse.Visibility = Visibility.Visible;
         string use = engines.Count > 0 ? $"GPU {Fmt.Pct(r.Gpu)}: {string.Join(", ", engines)}" : "GPU idle";
         DGpuUse.Text = $"{use} · {Fmt.Bytes(r.GpuMem)} dedicated, {Fmt.Bytes(r.GpuShared)} shared GPU memory";
+    }
+
+    /// <summary>"Network: send 1.2 Mbps · receive 35 Mbps"; hidden when idle or unknown.</summary>
+    void UpdateNetUse(Row r)
+    {
+        if (!Row.NetAvailable || r.Net < 64) { DNetUse.Visibility = Visibility.Collapsed; return; }
+        DNetUse.Visibility = Visibility.Visible;
+        DNetUse.Text = $"Network: ↑ upload {Fmt.NetRate(r.NetSend)} · ↓ download {Fmt.NetRate(r.NetRecv)}";
     }
 
     string _affinityLink = "Change…";
