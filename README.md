@@ -13,6 +13,7 @@ Windows can run out of **commit** (memory that programs have reserved, backed by
 - **Pause (suspend) / Resume**: freeze a runaway process so it stops growing without losing its work, then resume it when there's room.
 - **Memory watches**: rules like *"if `java.exe` goes over 20 GB, notify me / pause it / end it."* Create one from the right-click menu (**Watch memory…**) or in Settings.
 - **Set affinity…** (right-click menu, or **Change…** in the details pane) picks which logical processors a process, or every process in a group, may run on. Checkboxes are grouped by physical core and marked P/E on hybrid CPUs, with shortcuts for P-cores only, E-cores only, and one thread per core. On PCs with more than 64 logical processors, affinity is set within the process's processor group.
+- **Create dump file** (right-click menu): a *full dump* (all of the process's memory, like Windows Task Manager) or a *minidump* (threads, stacks, modules and handles: small, enough for a call stack). The process is cloned with a process snapshot first, so it's paused only for an instant, not while a large dump is written. Dumps go to `%LocalAppData%\TaskScope\Dumps`, and TaskScope shows the saved path and size.
 
 **Detail panels and graphs** (click any tile)
 - **CPU**: *Overall*, *Cores* (physical cores, marked **P**/**E** on hybrid Intel CPUs), or *Threads* (one graph per logical processor, titled with its core, e.g. "CPU 2 · C1", and P/E on hybrid CPUs, so hyper-threading siblings are easy to spot). If the selected process is limited to certain CPUs (affinity), those CPUs are outlined.
@@ -41,7 +42,7 @@ Windows can run out of **commit** (memory that programs have reserved, backed by
 - **Analyze wait chain…** (right-click menu): for an app that isn't responding, shows what each of its threads is waiting on, across processes, and lets you end the process at the end of the chain.
 
 **Actions**
-- End task, End process tree, Pause/Resume, Set priority, **Set affinity…**, Open file location, and copy name/PID/path/command line. The path in the details pane is a link that opens the file's folder.
+- End task, End process tree, Pause/Resume, Set priority, **Set affinity…**, **Create dump file**, Open file location, and copy name/PID/path/command line. The path in the details pane is a link that opens the file's folder.
 - Warns before you end or pause critical Windows processes.
 - Protects against PID reuse: every action checks the process creation time first.
 - **Run as admin** button for controlling elevated and system processes.
@@ -115,6 +116,7 @@ Settings (warning threshold, update speed, memory watches, window position) are 
 | `MainWindow.Panel.cs` | Detail panel: CPU cores/threads, per-GPU, per-disk, legends, affinity |
 | `Models.cs` | Row view models (process and app group), formatting, heat shading |
 | `Actions.cs` | End, suspend/resume (`NtSuspendProcess`), priority, and CPU affinity (processor-group aware), all guarded against PID reuse |
+| `Dump.cs` | Full dumps and minidumps (`MiniDumpWriteDump` on a `PssCaptureSnapshot` clone, live fallback) |
 | `AffinityWindow.xaml(.cs)` | *Set affinity* dialog: one checkbox per logical processor, grouped by physical core, with All / None / P-cores / E-cores / One per core shortcuts |
 | `MainWindow.xaml(.cs)` | UI, list reconciliation (keeps selection and scroll position across updates), alerts, tray |
 | `SettingsWindow.xaml(.cs)` | Threshold, update speed, memory watch rules |

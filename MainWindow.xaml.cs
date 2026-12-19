@@ -478,6 +478,7 @@ public partial class MainWindow : Window
         MiSuspend.IsEnabled = t.Any(p => !p.Suspended);
         MiResume.IsEnabled = t.Any(p => p.Suspended);
         MiEnd.Header = t.Count > 1 ? $"End {t.Count} processes" : "End task";
+        MiDump.IsEnabled = !_dumping;
     }
 
     // ───────────────────────── actions ─────────────────────────
@@ -653,6 +654,66 @@ public partial class MainWindow : Window
         new WaitChainWindow(p.Pid, p.ImageName, pid => _procs.Values.FirstOrDefault(x => x.Pid == pid)?.ImageName ?? $"PID {pid}")
         { Owner = this }.ShowDialog();
     }
+
+    bool _dumping;
+
+    async void Dump_Click(object sender, RoutedEventArgs e)
+    {
+        var kind = ((sender as MenuItem)?.Tag as string) == "mini" ? Dump.Kind.Mini : Dump.Kind.Full;
+        var t = Targets();
+        if (t.Count == 0) return;
+        if (_dumping) { StatusRight.Text = "A dump is already being written; wait for it to finish."; return; }
+        if (t.Count > 1 && MessageBox.Show(this, $"Write {(kind == Dump.Kind.Full ? "full dumps" : "minidumps")} of {t.Count} processes?",
+                "Create dump file", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        _dumping = true;
+        var saved = new List<(ProcRow p, string path, long size)>();
+        var errors = new List<string>();
+        try
+        {
+            foreach (var p in t)
+            {
+                StatusRight.Text = $"Writing {(kind == Dump.Kind.Full ? "full dump" : "minidump")} of {p.ImageName} (PID {p.Pid})…";
+                try
+                {
+                    string path = await Task.Run(() => Dump.Write(p, kind));
+                    saved.Add((p, path, new System.IO.FileInfo(path).Length));
+                }
+                catch (Exception ex) { errors.Add($"{p.ImageName} (PID {p.Pid}): {ex.Message}"); }
+            }
+        }
+        finally { _dumping = false; }
+
+        StatusRight.Text = saved.Count > 0 ? $"{DateTime.Now:HH:mm:ss}  Saved {saved.Count} dump{(saved.Count == 1 ? "" : "s")} to {Dump.Folder}" : "";
+        string msg = "";
+        if (saved.Count > 0)
+            msg = (saved.Count == 1 ? "Saved the dump file:\n\n" : $"Saved {saved.Count} dump files:\n\n") +
+                  string.Join("\n", saved.Select(x => $"{x.path}  ({FormatSize(x.size)})"));
+        if (errors.Count > 0)
+        {
+            string hint = !_elevated && errors.Any(e => e.Contains("denied", StringComparison.OrdinalIgnoreCase))
+                ? "\n\nClick “Run as admin” to dump elevated and system processes." : "";
+            msg += (msg.Length > 0 ? "\n\n" : "") + "Couldn't dump:\n" + string.Join("\n", errors.Take(12)) + hint;
+        }
+        if (saved.Count == 0)
+        {
+            MessageBox.Show(this, msg, "Create dump file", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (MessageBox.Show(this, msg + "\n\nShow in File Explorer?", "Create dump file", MessageBoxButton.YesNo,
+                errors.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information) == MessageBoxResult.Yes)
+            Process.Start("explorer.exe", $"/select,\"{saved[0].path}\"");
+    }
+
+    void DumpFolder_Click(object sender, RoutedEventArgs e)
+    {
+        System.IO.Directory.CreateDirectory(Dump.Folder);
+        Process.Start("explorer.exe", $"\"{Dump.Folder}\"");
+    }
+
+    static string FormatSize(long bytes) =>
+        bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" :
+        bytes >= 1L << 20 ? $"{bytes / (double)(1L << 20):0.0} MB" : $"{Math.Max(1, bytes / 1024)} KB";
 
     void OpenLocation_Click(object sender, RoutedEventArgs e)
     {
