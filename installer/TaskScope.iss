@@ -32,6 +32,7 @@ MinVersion=10.0
 LicenseFile=..\LICENSE
 OutputDir={#OutputDir}
 OutputBaseFilename=TaskScope-{#AppVersion}-setup
+SetupIconFile=..\TaskScope.ico
 UninstallDisplayIcon={app}\TaskScope.exe
 Compression=lzma2/max
 SolidCompression=yes
