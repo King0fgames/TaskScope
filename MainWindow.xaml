@@ -279,6 +279,12 @@
                         <MenuItem x:Name="MiAffinity" Header="Set affinity…" Click="Affinity_Click" />
                         <Separator />
                         <MenuItem Header="Watch memory…" Click="Watch_Click" />
+                        <MenuItem x:Name="MiDump" Header="Create dump file">
+                            <MenuItem Header="Full dump (all memory)" Tag="full" Click="Dump_Click" />
+                            <MenuItem Header="Minidump (threads, stacks and modules)" Tag="mini" Click="Dump_Click" />
+                            <Separator />
+                            <MenuItem Header="Open dumps folder" Click="DumpFolder_Click" />
+                        </MenuItem>
                         <MenuItem Header="Open file location" Click="OpenLocation_Click" />
                         <MenuItem Header="Copy">
                             <MenuItem Header="Name" Tag="name" Click="Copy_Click" />
