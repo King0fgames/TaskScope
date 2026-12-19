@@ -12,7 +12,7 @@
     <!-- Exe icon (Explorer, shortcuts, uninstall entry). Regenerate with tools/make-icon.ps1 if the drawing in Ui.cs changes. -->
     <ApplicationIcon>TaskScope.ico</ApplicationIcon>
     <!-- Release builds take the version from the tag (-p:Version); this is the default for local builds. -->
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <AssemblyName>TaskScope</AssemblyName>
     <RootNamespace>TaskScope</RootNamespace>
     <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
